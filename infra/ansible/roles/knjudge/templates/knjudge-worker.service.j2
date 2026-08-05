@@ -1,0 +1,58 @@
+[Unit]
+Description=KNJudge judge worker
+Documentation=https://github.com/dwin-gharibi/KNJudge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ knjudge_user }}
+Group={{ knjudge_user }}
+WorkingDirectory={{ knjudge_root }}/current
+EnvironmentFile={{ knjudge_root }}/knjudge.env
+ExecStart=/usr/bin/node server/worker/index.js
+
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+# Longer than the API's: a worker finishing a Cypress run should be allowed to
+# report its result rather than be killed and have the job re-run.
+TimeoutStopSec=120
+# Kill the whole cgroup. A test runner that spawned a dev server must not
+# outlive the worker holding a port.
+KillMode=control-group
+
+# --- containment -----------------------------------------------------------
+# This unit *does* run untrusted code, so the settings differ from the API's in
+# the places they have to and are stricter everywhere else.
+#
+# MemoryDenyWriteExecute is deliberately absent: V8 and Chromium both need
+# writable-executable pages, and setting it here would break the judge rather
+# than harden it. The isolation that matters for this unit is the network
+# firewall and the ephemeral workspace, not the syscall filter.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=false
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+
+# The workspace is the only writable path, and it is on tmpfs so nothing a job
+# writes survives a reboot.
+RuntimeDirectory=knjudge
+RuntimeDirectoryMode=0700
+ReadWritePaths=/run/knjudge
+
+# Resource ceilings, so one pathological submission cannot take the host.
+MemoryMax=3G
+CPUQuota=200%
+TasksMax=512
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

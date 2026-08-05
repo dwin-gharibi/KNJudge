@@ -1,0 +1,38 @@
+---
+# ---------------------------------------------------------------------------
+# Deploys KNJudge to plain virtual machines.
+#
+#   ansible-playbook -i inventory.ini site.yml
+#
+# The Kubernetes manifests are the better target for a real deployment. This
+# exists for the case a university actually presents: two VMs behind an
+# institutional firewall, no cluster, and an operator who wants `systemctl
+# status`.
+#
+# The roles are ordered so a partially-failed run is safe to re-run: nothing
+# here is destructive and every task is idempotent.
+# ---------------------------------------------------------------------------
+
+- name: Provision the KNJudge application servers
+  hosts: knjudge_api
+  become: true
+  vars:
+    knjudge_user: knjudge
+    knjudge_root: /opt/knjudge
+    knjudge_node_major: 22
+  roles:
+    - role: knjudge
+      vars:
+        knjudge_component: api
+
+- name: Provision the judge workers
+  hosts: knjudge_workers
+  become: true
+  vars:
+    knjudge_user: knjudge
+    knjudge_root: /opt/knjudge
+    knjudge_node_major: 22
+  roles:
+    - role: knjudge
+      vars:
+        knjudge_component: worker

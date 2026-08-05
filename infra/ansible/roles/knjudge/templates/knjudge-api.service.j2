@@ -1,0 +1,48 @@
+[Unit]
+Description=KNJudge API
+Documentation=https://github.com/dwin-gharibi/KNJudge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ knjudge_user }}
+Group={{ knjudge_user }}
+WorkingDirectory={{ knjudge_root }}/current
+EnvironmentFile={{ knjudge_root }}/knjudge.env
+ExecStart=/usr/bin/node server/src/server.js
+
+Restart=always
+RestartSec=5
+# Give in-flight requests a chance to finish; the app closes its listener on
+# SIGTERM and drains.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# --- containment -----------------------------------------------------------
+# The API never executes student code, so it needs none of these capabilities.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+# MemoryDenyWriteExecute is deliberately absent: this is a Node process, and
+# V8's JIT needs writable-executable pages — MDWE makes Node abort at startup.
+# The worker unit documents the same fact for the same reason. Everything else
+# in this block still applies; only the one directive that is incompatible with
+# a JIT is dropped.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ReadWritePaths=/var/log/knjudge
+
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

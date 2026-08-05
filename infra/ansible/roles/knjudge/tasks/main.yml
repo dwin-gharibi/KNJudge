@@ -1,0 +1,127 @@
+---
+- name: Refuse to run without the required secrets
+  # Fail here rather than deploying a service that cannot start. A unit that
+  # crash-loops on a missing secret is a much worse thing to hand an operator
+  # than a playbook that stops and says which variable is missing.
+  ansible.builtin.assert:
+    that:
+      - knjudge_jwt_access_secret | default('') | length >= 32
+      - knjudge_jwt_refresh_secret | default('') | length >= 32
+      - knjudge_worker_token | default('') | length >= 16
+    fail_msg: >-
+      Set knjudge_jwt_access_secret, knjudge_jwt_refresh_secret and
+      knjudge_worker_token in a vault file. Generate each with
+      `openssl rand -hex 48`.
+  when: knjudge_component == 'api'
+
+- name: Install the base packages
+  ansible.builtin.apt:
+    name: [curl, ca-certificates, gnupg, git, tini]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Add the NodeSource signing key
+  ansible.builtin.get_url:
+    url: https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
+    dest: /etc/apt/keyrings/nodesource.asc
+    mode: "0644"
+
+- name: Add the NodeSource repository
+  ansible.builtin.apt_repository:
+    repo: >-
+      deb [signed-by=/etc/apt/keyrings/nodesource.asc]
+      https://deb.nodesource.com/node_{{ knjudge_node_major }}.x nodistro main
+    filename: nodesource
+    state: present
+
+- name: Install Node.js
+  ansible.builtin.apt:
+    name: "nodejs={{ knjudge_node_major }}.*"
+    state: present
+    update_cache: true
+
+- name: Install Chromium on the workers
+  # Only the workers need a browser, and only for the Cypress judge. Installing
+  # it on the API would put a browser on the machine holding the database
+  # credentials for no reason at all.
+  ansible.builtin.apt:
+    name: [chromium, fonts-liberation]
+    state: present
+  when: knjudge_component == 'worker'
+
+- name: Create the service account
+  ansible.builtin.user:
+    name: "{{ knjudge_user }}"
+    system: true
+    create_home: false
+    home: "{{ knjudge_root }}"
+    shell: /usr/sbin/nologin
+
+- name: Create the application directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ knjudge_user }}"
+    group: "{{ knjudge_user }}"
+    mode: "0750"
+  loop:
+    - "{{ knjudge_root }}"
+    - "{{ knjudge_root }}/releases"
+    - /var/log/knjudge
+
+- name: Deploy the source
+  ansible.builtin.git:
+    repo: "{{ knjudge_repo | default('https://github.com/dwin-gharibi/KNJudge.git') }}"
+    dest: "{{ knjudge_root }}/current"
+    version: "{{ knjudge_version | default('main') }}"
+    force: true
+  become_user: "{{ knjudge_user }}"
+  notify: restart knjudge
+
+- name: Install production dependencies
+  ansible.builtin.command:
+    cmd: npm ci --omit=dev --ignore-scripts
+    chdir: "{{ knjudge_root }}/current"
+  become_user: "{{ knjudge_user }}"
+  register: npm_install
+  changed_when: "'added' in npm_install.stdout or 'removed' in npm_install.stdout"
+  notify: restart knjudge
+
+- name: Write the environment file
+  ansible.builtin.template:
+    src: knjudge.env.j2
+    dest: "{{ knjudge_root }}/knjudge.env"
+    owner: root
+    group: "{{ knjudge_user }}"
+    # Readable by the service, writable by nobody but root. This file holds
+    # every secret the process has.
+    mode: "0640"
+  no_log: true
+  notify: restart knjudge
+
+- name: Install the systemd unit
+  ansible.builtin.template:
+    src: "knjudge-{{ knjudge_component }}.service.j2"
+    dest: "/etc/systemd/system/knjudge-{{ knjudge_component }}.service"
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart knjudge
+
+- name: Enable and start the service
+  ansible.builtin.systemd:
+    name: "knjudge-{{ knjudge_component }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Wait for the API to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ knjudge_port | default(4000) }}/api/health"
+    status_code: 200
+  register: health
+  retries: 15
+  delay: 2
+  until: health.status == 200
+  when: knjudge_component == 'api'
