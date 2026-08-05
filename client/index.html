@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="KNJudge — automated exercise and assessment platform for HTML, CSS and JavaScript">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#5b6cff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#10121c" media="(prefers-color-scheme: dark)">
+
+  <title>KNJudge</title>
+
+  <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/icons/knjudge-mark.svg">
+  <meta name="theme-color" content="#5b6cff">
+  <link rel="manifest" href="/manifest.webmanifest">
+
+  <link rel="preload" href="/assets/css/tokens.css" as="style">
+
+  <link rel="stylesheet" href="/assets/css/fonts.css">
+  <link rel="stylesheet" href="/assets/css/tokens.css">
+  <link rel="stylesheet" href="/assets/css/base.css">
+  <link rel="stylesheet" href="/assets/css/components.css">
+  <link rel="stylesheet" href="/assets/css/layout.css">
+  <link rel="stylesheet" href="/assets/css/pages.css">
+  <link rel="stylesheet" href="/assets/css/motion.css">
+
+  <script src="/assets/js/boot-theme.js"></script>
+</head>
+<body>
+  <div id="root">
+    <div style="display:grid;place-items:center;min-height:100vh;gap:1rem">
+      <svg width="44" height="44" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#5b6cff"/>
+        <path d="M11 10L7 16l4 6M21 10l4 6-4 6" stroke="#fff" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+        <path d="M13.5 16.5l2 2 3.5-4" stroke="#fff" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <noscript>
+        <p style="font-family:system-ui;text-align:center;max-width:40ch">
+          KNJudge needs JavaScript. Please enable it and reload.<br>
+          برای استفاده از KNJudge باید جاوااسکریپت فعال باشد.
+        </p>
+      </noscript>
+    </div>
+  </div>
+
+  <script type="module" src="/assets/js/app.js"></script>
+</body>
+</html>

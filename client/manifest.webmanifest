@@ -1,0 +1,15 @@
+{
+  "name": "KNJudge — سامانه تمرین و ارزیابی خودکار",
+  "short_name": "KNJudge",
+  "description": "Author, solve and automatically grade HTML/CSS/JavaScript exercises.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f6fb",
+  "theme_color": "#5b6cff",
+  "lang": "fa",
+  "dir": "rtl",
+  "icons": [
+    { "src": "/assets/img/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
