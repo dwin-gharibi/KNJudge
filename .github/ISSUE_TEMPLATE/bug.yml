@@ -1,0 +1,50 @@
+name: Bug report
+description: Something behaves differently from how it is documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what happened, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      placeholder: |
+        1. Sign in as an instructor
+        2. Open …
+        3. …
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true
+
+  - type: dropdown
+    id: how
+    attributes:
+      label: How is it running
+      options:
+        - npm start, local MongoDB
+        - Docker Compose
+        - Kubernetes
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: >-
+        Server logs, the browser console, or a failing test. Redact tokens and
+        anything from `.provisioned-accounts.txt`.
+      render: shell
