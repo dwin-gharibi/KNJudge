@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KNJudge sandbox runner</title>
+<meta name="robots" content="noindex">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #fff; }
+  #stage { display: block; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<!--
+  The sandbox runner.
+
+  This document is the only place in KNJudge where student code executes, and
+  it is isolated twice over:
+
+  1. The server serves *this file* with
+         Content-Security-Policy: sandbox allow-scripts …; connect-src 'none'; …
+     (see server/src/middleware/security.js). The `sandbox` CSP directive
+     without `allow-same-origin` forces the document into an opaque origin, so
+     it has no access to the app's cookies, localStorage or DOM — there is no
+     origin for it to be same-as. `connect-src 'none'` means code running here
+     cannot fetch, XHR, WebSocket or beacon anything out.
+
+  2. The student's document is then written into the nested
+     <iframe sandbox="allow-scripts"> below, which repeats the isolation one
+     level further down. A script that breaks out of the inner frame lands in
+     this runner — which is itself already powerless.
+
+  Communication is postMessage only. Because both frames are opaque origins,
+  `event.origin` is the string "null", so identity is established by comparing
+  `event.source` against the frame we created, plus a per-run nonce.
+-->
+<iframe id="stage" sandbox="allow-scripts allow-forms allow-modals" title="Student code preview"></iframe>
+
+<script>
+(function () {
+  'use strict';
+
+  var stage = document.getElementById('stage');
+  var currentRun = null;
+
+  var CONSOLE_HOOK = String(function () {
+    var logs = [];
+    var errors = [];
+    window.__knLogs = logs;
+    window.__knErrors = errors;
+
+    function post(payload) {
+      try { parent.postMessage(payload, '*'); } catch (e) {}
+    }
+
+    function format(value) {
+      if (typeof value === 'string') return value;
+      if (value instanceof Element) return '<' + value.tagName.toLowerCase() + (value.id ? '#' + value.id : '') + '>';
+      try {
+        var text = JSON.stringify(value);
+        if (text === undefined) return String(value);
+        return text.length > 500 ? text.slice(0, 500) + '\u2026' : text;
+      } catch (e) {
+        return String(value);
+      }
+    }
+
+    window.addEventListener('error', function (event) {
+      errors.push(String(event.message || 'Error') + (event.lineno ? ' (line ' + event.lineno + ')' : ''));
+    });
+    window.addEventListener('unhandledrejection', function (event) {
+      errors.push('Unhandled promise rejection: ' + String(event.reason));
+    });
+
+    ['log', 'info', 'warn', 'error'].forEach(function (level) {
+      var original = console[level];
+      console[level] = function () {
+        try {
+          var text = Array.prototype.map.call(arguments, format).join(' ');
+          logs.push(level + ': ' + text);
+          if (logs.length > 100) logs.shift();
+          if (level === 'error') errors.push(text);
+          post({ channel: 'knjudge-harness', type: 'console', level: level, text: text });
+        } catch (e) {}
+        try { original.apply(console, arguments); } catch (e) {}
+      };
+    });
+  }) + '';
+
+  var HARNESS = String(function () {
+    var errors = window.__knErrors || [];
+    var logs = window.__knLogs || [];
+
+
+    function post(payload) {
+      try { parent.postMessage(payload, '*'); } catch (e) {}
+    }
+
+    var picking = false;
+    var marked = null;
+
+    function selectorFor(element) {
+      if (!element || element === document.body || element === document.documentElement) return 'body';
+      if (element.id) return '#' + element.id;
+
+      var parts = [];
+      var node = element;
+      while (node && node.nodeType === 1 && node !== document.body && parts.length < 5) {
+        var part = node.tagName.toLowerCase();
+        if (node.id) { parts.unshift('#' + node.id); break; }
+        var cls = (node.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean);
+        if (cls.length) part += '.' + cls.slice(0, 2).join('.');
+        else {
+          var parent = node.parentNode;
+          if (parent && parent.children.length > 1) {
+            var index = Array.prototype.indexOf.call(parent.children, node) + 1;
+            part += ':nth-child(' + index + ')';
+          }
+        }
+        parts.unshift(part);
+        node = node.parentNode;
+      }
+      return parts.join(' > ');
+    }
+
+    function mark(element) {
+      if (marked) marked.style.outline = marked.__knPrevOutline || '';
+      marked = element || null;
+      if (marked) {
+        marked.__knPrevOutline = marked.style.outline;
+        marked.style.outline = '2px solid #6366f1';
+      }
+    }
+
+    function stopPicking() {
+      picking = false;
+      mark(null);
+      document.documentElement.style.cursor = '';
+    }
+
+    document.addEventListener('mouseover', function (event) {
+      if (picking) mark(event.target);
+    }, true);
+
+    document.addEventListener('click', function (event) {
+      if (!picking) return;
+      event.preventDefault();
+      event.stopPropagation();
+      var selector = selectorFor(event.target);
+      stopPicking();
+      post({ channel: 'knjudge-harness', type: 'picked', selector: selector });
+    }, true);
+
+    function fire(element, type, init) {
+      var event;
+      if (type === 'submit') {
+        event = new Event('submit', { bubbles: true, cancelable: true });
+      } else if (['click', 'mousedown', 'mouseup', 'dblclick'].indexOf(type) !== -1) {
+        event = new MouseEvent(type, { bubbles: true, cancelable: true, view: window });
+      } else if (type.indexOf('key') === 0) {
+        event = new KeyboardEvent(type, Object.assign({ bubbles: true, cancelable: true }, init || {}));
+      } else {
+        event = new Event(type, { bubbles: true, cancelable: true });
+      }
+      element.dispatchEvent(event);
+      return event;
+    }
+
+    function wait(ms) {
+      return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    }
+
+    function runTest(test) {
+      var started = Date.now();
+      var config = test.config || {};
+      var steps = config.steps || [];
+
+      return steps.reduce(function (chain, step) {
+        return chain.then(function () {
+          if (step.action === 'wait') {
+            return wait(Math.min(Number(step.value) || 0, 3000));
+          }
+          var target = document.querySelector(step.selector);
+          if (!target) {
+            throw new Error('Element not found for step "' + step.action + '": ' + step.selector);
+          }
+          switch (step.action) {
+            case 'click':
+              if (typeof target.click === 'function') target.click();
+              else fire(target, 'click');
+              break;
+            case 'input':
+              target.value = step.value == null ? '' : String(step.value);
+              fire(target, 'input');
+              break;
+            case 'change':
+              target.value = step.value == null ? '' : String(step.value);
+              fire(target, 'change');
+              break;
+            case 'submit':
+              if (typeof target.requestSubmit === 'function') {
+                try { target.requestSubmit(); } catch (e) { fire(target, 'submit'); }
+              } else {
+                fire(target, 'submit');
+              }
+              break;
+            case 'keydown':
+              fire(target, 'keydown', { key: String(step.value || 'Enter') });
+              break;
+            case 'focus':
+              if (typeof target.focus === 'function') target.focus();
+              fire(target, 'focus');
+              break;
+            default:
+              throw new Error('Unsupported step action: ' + step.action);
+          }
+          return wait(16);
+        });
+      }, Promise.resolve())
+        .then(function () {
+          return observe(config);
+        })
+        .then(function (observed) {
+          return {
+            test: test.id,
+            observed: observed,
+            errors: errors.slice(),
+            log: logs.slice(-10),
+            durationMs: Date.now() - started,
+          };
+        })
+        .catch(function (error) {
+          return {
+            test: test.id,
+            observed: {},
+            error: String(error && error.message ? error.message : error),
+            errors: errors.slice(),
+            durationMs: Date.now() - started,
+          };
+        });
+    }
+
+    function observe(config) {
+      var type = config.assertType;
+      var selector = config.assertSelector;
+
+      if (type === 'count') {
+        return { count: document.querySelectorAll(selector).length };
+      }
+
+      var element = document.querySelector(selector);
+      if (!element) return { exists: false };
+      if (type === 'exists') return { exists: true };
+
+      var value;
+      switch (type) {
+        case 'text':
+          value = element.textContent;
+          break;
+        case 'value':
+          value = element.value;
+          break;
+        case 'attribute':
+          value = element.getAttribute(config.assertName);
+          break;
+        case 'class':
+          value = element.className;
+          break;
+        case 'style':
+          value = getComputedStyle(element).getPropertyValue(config.assertName);
+          break;
+        default:
+          value = element.textContent;
+      }
+      return { exists: true, value: value == null ? '' : String(value) };
+    }
+
+    window.addEventListener('message', function (event) {
+      var data = event.data;
+      if (!data || data.channel !== 'knjudge-harness') return;
+
+      if (data.type === 'run') {
+        var tests = data.tests || [];
+        tests.reduce(function (chain, test) {
+          return chain.then(function (results) {
+            return runTest(test).then(function (result) {
+              results.push(result);
+              return results;
+            });
+          });
+        }, Promise.resolve([])).then(function (results) {
+          post({ channel: 'knjudge-harness', type: 'results', nonce: data.nonce, results: results, errors: errors.slice() });
+        });
+      }
+
+      if (data.type === 'errors') {
+        post({ channel: 'knjudge-harness', type: 'errors', nonce: data.nonce, errors: errors.slice(), log: logs.slice(-20) });
+      }
+
+      if (data.type === 'pick') {
+        picking = !!data.on;
+        document.documentElement.style.cursor = picking ? 'crosshair' : '';
+        if (!picking) mark(null);
+      }
+    });
+
+    post({ channel: 'knjudge-harness', type: 'ready', errors: errors.slice() });
+  }) + '';
+
+  function inlineLocalReferences(html, files) {
+    if (!files || typeof files !== 'object') return html;
+
+    var byPath = {};
+    var keys = Object.keys(files);
+    for (var i = 0; i < keys.length; i += 1) byPath[normalise(keys[i])] = String(files[keys[i]] || '');
+
+    function normalise(path) {
+      return String(path || '').replace(/^\.\//, '').replace(/^\//, '').toLowerCase();
+    }
+
+    function isLocal(reference) {
+      return reference && !/^[a-z][a-z0-9+.-]*:/i.test(reference) && !reference.startsWith('//');
+    }
+
+    function escapeClosing(text) {
+      return text.replace(/<\/(style|script)/gi, '<\\/$1');
+    }
+
+    html = html.replace(/<link\b[^>]*>/gi, function (tag) {
+      if (!/rel\s*=\s*["']?stylesheet/i.test(tag)) return tag;
+      var match = tag.match(/href\s*=\s*["']([^"']+)["']/i);
+      if (!match || !isLocal(match[1])) return tag;
+      var content = byPath[normalise(match[1].split('?')[0].split('#')[0])];
+      if (content === undefined) return tag;
+      return '<style data-from="' + match[1].replace(/"/g, '') + '">\n' + escapeClosing(content) + '\n</style>';
+    });
+
+    html = html.replace(/<script\b([^>]*)>\s*<\/script\s*>/gi, function (tag, attributes) {
+      var match = attributes.match(/src\s*=\s*["']([^"']+)["']/i);
+      if (!match || !isLocal(match[1])) return tag;
+      var content = byPath[normalise(match[1].split('?')[0].split('#')[0])];
+      if (content === undefined) return tag;
+      var kept = attributes.replace(/\s*src\s*=\s*["'][^"']*["']/i, '');
+      return '<script' + kept + ' data-from="' + match[1].replace(/"/g, '') + '">\n'
+        + escapeClosing(content) + '\n<\/script>';
+    });
+
+    return html;
+  }
+
+  function buildDocument(sources, files) {
+    var html = String(sources.html || '');
+    var css = String(sources.css || '');
+    var js = String(sources.javascript || '');
+
+    var linked = inlineLocalReferences(html, files);
+    var inlinedCss = linked !== html && /<style data-from=/i.test(linked);
+    var inlinedJs = linked !== html && /<script[^>]*data-from=/i.test(linked);
+    html = linked;
+    if (inlinedCss) css = '';
+    if (inlinedJs) js = '';
+
+    var styleTag = css.trim() ? '<style>\n' + css + '\n</style>' : '';
+    var scriptTag = js.trim() ? '<script>\n' + js + '\n<\/script>' : '';
+    var harnessTag = '<script>(' + HARNESS + ')();<\/script>';
+    var hookTag = '<script>(' + CONSOLE_HOOK + ')();<\/script>';
+
+    if (/<head[^>]*>/i.test(html)) {
+      html = html.replace(/<head([^>]*)>/i, '<head$1>' + hookTag);
+    } else if (/<html[^>]*>/i.test(html)) {
+      html = html.replace(/<html([^>]*)>/i, '<html$1><head>' + hookTag + '</head>');
+    } else {
+      html = hookTag + html;
+    }
+
+    if (/<\/head\s*>/i.test(html)) {
+      html = html.replace(/<\/head\s*>/i, styleTag + '</head>');
+    } else if (/<body[^>]*>/i.test(html)) {
+      html = html.replace(/<body([^>]*)>/i, '<body$1>' + styleTag);
+    } else {
+      html = '<!DOCTYPE html><html><head><meta charset="utf-8">' + hookTag + styleTag + '</head><body>' + html.replace(hookTag, '') + '</body></html>';
+    }
+
+    if (/<\/body\s*>/i.test(html)) {
+      html = html.replace(/<\/body\s*>/i, scriptTag + harnessTag + '</body>');
+    } else {
+      html += scriptTag + harnessTag;
+    }
+    return html;
+  }
+
+  function toFileMap(files) {
+    if (!files) return null;
+    if (!Array.isArray(files)) return files;
+    var map = {};
+    for (var i = 0; i < files.length; i += 1) {
+      if (files[i] && typeof files[i].path === 'string') map[files[i].path] = files[i].content;
+    }
+    return map;
+  }
+
+  function load(sources, files) {
+    var fresh = document.createElement('iframe');
+    fresh.id = 'stage';
+    fresh.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals');
+    fresh.setAttribute('title', 'Student code preview');
+    stage.parentNode.replaceChild(fresh, stage);
+    stage = fresh;
+    stage.srcdoc = buildDocument(sources, files);
+    return stage;
+  }
+
+  function send(payload) {
+    try { parent.postMessage(payload, '*'); } catch (e) {}
+  }
+  window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data || data.channel !== 'knjudge-sandbox') return;
+
+    if (data.type === 'render') {
+      currentRun = {
+        nonce: data.nonce,
+        sources: data.sources || {},
+        files: toFileMap(data.files),
+        queue: (data.tests || []).slice(),
+        collected: [],
+        collectedErrors: [],
+        mode: data.mode || 'preview',
+      };
+
+      if (currentRun.mode === 'test' && currentRun.queue.length > 0) {
+        currentRun.tests = [currentRun.queue.shift()];
+      } else {
+        currentRun.tests = currentRun.queue;
+        currentRun.queue = [];
+      }
+
+      load(currentRun.sources, currentRun.files);
+      return;
+    }
+
+    if (data.type === 'ping') {
+      send({ channel: 'knjudge-sandbox', type: 'pong', nonce: data.nonce });
+    }
+
+    if (data.type === 'pick' && stage.contentWindow) {
+      stage.contentWindow.postMessage({ channel: 'knjudge-harness', type: 'pick', on: !!data.on }, '*');
+    }
+  });
+
+  window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data || data.channel !== 'knjudge-harness') return;
+    if (!stage.contentWindow || event.source !== stage.contentWindow) return;
+
+    if (data.type === 'ready') {
+      if (currentRun && currentRun.mode === 'test' && currentRun.tests.length > 0) {
+        stage.contentWindow.postMessage({
+          channel: 'knjudge-harness',
+          type: 'run',
+          nonce: currentRun.nonce,
+          tests: currentRun.tests,
+        }, '*');
+      } else if (currentRun && currentRun.mode === 'errors') {
+        stage.contentWindow.postMessage({
+          channel: 'knjudge-harness', type: 'errors', nonce: currentRun.nonce,
+        }, '*');
+      }
+      send({ channel: 'knjudge-sandbox', type: 'ready', nonce: currentRun && currentRun.nonce });
+      return;
+    }
+
+    if (data.type === 'results') {
+      if (currentRun) {
+        currentRun.collected = currentRun.collected.concat(data.results || []);
+        currentRun.collectedErrors = currentRun.collectedErrors.concat(data.errors || []);
+
+        if (currentRun.queue.length > 0) {
+          currentRun.tests = [currentRun.queue.shift()];
+          load(currentRun.sources, currentRun.files);
+          return;
+        }
+      }
+
+      send({
+        channel: 'knjudge-sandbox',
+        type: 'results',
+        nonce: data.nonce,
+        results: currentRun ? currentRun.collected : (data.results || []),
+        errors: currentRun ? currentRun.collectedErrors : (data.errors || []),
+      });
+      return;
+    }
+
+    if (data.type === 'errors') {
+      send({
+        channel: 'knjudge-sandbox', type: 'errors', nonce: data.nonce, errors: data.errors, log: data.log,
+      });
+    }
+
+    if (data.type === 'console') {
+      send({ channel: 'knjudge-sandbox', type: 'console', level: String(data.level || 'log'), text: String(data.text || '') });
+    }
+
+    if (data.type === 'picked') {
+      send({ channel: 'knjudge-sandbox', type: 'picked', selector: String(data.selector || '') });
+    }
+  });
+
+  send({ channel: 'knjudge-sandbox', type: 'booted' });
+})();
+</script>
+</body>
+</html>
