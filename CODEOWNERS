@@ -1,0 +1,10 @@
+# Everything, by default.
+*                                   @dwin-gharibi
+
+# The parts where a mistake is a security bug rather than a UI regression.
+/server/src/services/grader/        @dwin-gharibi
+/server/worker/                     @dwin-gharibi
+/client/sandbox/                    @dwin-gharibi
+/server/src/middleware/security.js  @dwin-gharibi
+/infra/                             @dwin-gharibi
+/SECURITY.md                        @dwin-gharibi
