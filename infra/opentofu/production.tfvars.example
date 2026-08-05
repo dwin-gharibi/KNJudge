@@ -1,0 +1,15 @@
+# Copy to production.tfvars and edit. Do not commit the real file.
+
+namespace       = "knjudge"
+hostname        = "knjudge.example.ir"
+
+# Pin real tags. The variable validation refuses :latest.
+api_image       = "ghcr.io/knjudge/api:1.0.0"
+worker_image    = "ghcr.io/knjudge/worker:1.0.0"
+
+api_replicas    = 3
+worker_replicas = 4
+
+# Pass this in from a secret manager rather than writing it here:
+#   tofu apply -var="mongodb_uri=$(pass knjudge/mongodb-uri)"
+mongodb_uri     = "mongodb+srv://knjudge:CHANGE-ME@cluster.example.net/knjudge"
