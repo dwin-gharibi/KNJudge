@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="KNJudge">
+  <title>KNJudge</title>
+
+  <!--
+    The mark: a verdict struck between two code brackets.
+
+    One idea, legible at 16px. The brackets say "this is about code"; the tick
+    says "it has been judged". Everything else — the gradient, the inner
+    highlight — is depth, and drops away cleanly when the icon is rendered
+    monochrome.
+
+    Geometry is on a 64-unit grid. The clearance between each bracket and the
+    tick is 7 units rather than 4: at 16px that difference is one whole pixel,
+    and it is what stops the three strokes fusing into a blob.
+  -->
+
+  <defs>
+    <linearGradient id="knjudge-tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6d7bff"/>
+      <stop offset="55%" stop-color="#5b6cff"/>
+      <stop offset="100%" stop-color="#8b4dff"/>
+    </linearGradient>
+
+    <!-- A single specular sweep across the top-left, kept subtle. -->
+    <linearGradient id="knjudge-sheen" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="60%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="64" height="64" rx="15" fill="url(#knjudge-tile)"/>
+  <rect width="64" height="64" rx="15" fill="url(#knjudge-sheen)"/>
+
+  <!-- A hairline inset, so the tile reads as a surface rather than a swatch. -->
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25"
+        fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
+
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- The brackets sit back at 62% opacity so the verdict leads. -->
+    <g stroke="#ffffff" stroke-opacity="0.62" stroke-width="4.5">
+      <path d="M18.5 18.5 L9.5 32 L18.5 45.5"/>
+      <path d="M45.5 18.5 L54.5 32 L45.5 45.5"/>
+    </g>
+
+    <!-- The verdict. Full white, heavier stroke: this is the subject. -->
+    <path d="M25.5 33.5 L30 39.5 L38.5 25.5"
+          stroke="#ffffff" stroke-width="6"/>
+  </g>
+</svg>
