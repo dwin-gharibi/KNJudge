@@ -75,6 +75,10 @@ which judges it can serve so a heavy Cypress image and a plain Node image can
 share one queue. Docker, Compose, Kubernetes, Ansible and OpenTofu manifests,
 and a provisioner that fills an empty instance with a working course.
 
+
+
+<img src="docs/media/00-landing-dark.png" alt="The KNJudge landing page in dark theme" width="100%">
+
 ---
 
 ## 🎯 What KNJudge is
@@ -220,18 +224,6 @@ npm run worker           # a judge worker against a local API
 ---
 
 ## 🖼️ A tour
-
-One image at a time, next to what it is showing. Every one of them is captured
-by `node scripts/capture-demo.js`, which boots the real server against a real
-database, starts a real judge worker and drives a real browser — so none of it
-can drift away from what the app actually does.
-
-### The landing page
-
-What a visitor sees before an account exists. Every counter on it is fetched
-from the API; none is written down in the markup.
-
-<img src="docs/media/00-landing-dark.png" alt="The KNJudge landing page in dark theme" width="100%">
 
 ### The workspace
 
