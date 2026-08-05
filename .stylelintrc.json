@@ -1,0 +1,113 @@
+{
+  "_comment": [
+    "Stylelint. The CSS is hand-written with no preprocessor, so the linter is",
+    "what keeps six files consistent.",
+    "",
+    "The rule that earns its keep is `property-disallowed-list`. Physical",
+    "directions do not flip for Persian: `margin-left` is the left in both",
+    "languages, `margin-inline-start` is the side the text begins on. The whole",
+    "stylesheet is written in logical properties, and this is what stops the",
+    "next physical one from creeping in.",
+    "",
+    "`pages.css` is exempt because the code editor is deliberately physical: it",
+    "sets `direction: ltr` on itself so code reads left to right whatever the",
+    "page around it does, and a logical gutter would end up in the middle of the",
+    "file.",
+    "",
+    "`no-duplicate-selectors` is off: motion.css deliberately re-states selectors",
+    "from components.css to layer animation on top of layout, which is the point",
+    "of keeping them in separate files."
+  ],
+
+  "rules": {
+    "color-no-invalid-hex": true,
+    "font-family-no-duplicate-names": true,
+    "function-calc-no-unspaced-operator": true,
+    "string-no-newline": true,
+    "unit-no-unknown": true,
+    "property-no-unknown": [
+      true,
+      {
+        "ignoreProperties": [
+          "/^--/"
+        ]
+      }
+    ],
+    "declaration-block-no-duplicate-properties": [
+      true,
+      {
+        "ignore": [
+          "consecutive-duplicates-with-different-values"
+        ]
+      }
+    ],
+    "declaration-block-no-shorthand-property-overrides": true,
+    "block-no-empty": true,
+    "comment-no-empty": true,
+    "no-invalid-double-slash-comments": true,
+    "at-rule-no-unknown": [
+      true,
+      {
+        "ignoreAtRules": [
+          "container",
+          "layer",
+          "property"
+        ]
+      }
+    ],
+    "selector-pseudo-class-no-unknown": true,
+    "selector-pseudo-element-no-unknown": true,
+    "media-feature-name-no-unknown": true,
+    "declaration-property-value-no-unknown": [
+      true,
+      {
+        "ignoreProperties": {
+          "/^r$|^rx$|^ry$|^cx$|^cy$/": "/.*/"
+        }
+      }
+    ],
+    "shorthand-property-no-redundant-values": true,
+    "length-zero-no-unit": [
+      true,
+      {
+        "ignore": [
+          "custom-properties"
+        ]
+      }
+    ],
+    "declaration-property-value-disallowed-list": {
+      "text-align": [
+        "/^left$/",
+        "/^right$/"
+      ]
+    },
+    "property-disallowed-list": [
+      "margin-left",
+      "margin-right",
+      "padding-left",
+      "padding-right",
+      "border-left",
+      "border-right",
+      "left",
+      "right"
+    ],
+    "no-duplicate-selectors": null,
+    "no-descending-specificity": null
+  },
+  "ignoreFiles": [
+    "node_modules/**",
+    "docs/media/**",
+    "coverage/**"
+  ],
+  "overrides": [
+    {
+      "files": [
+        "client/assets/css/pages.css"
+      ],
+      "rules": {
+        "property-disallowed-list": null,
+        "declaration-property-value-disallowed-list": null
+      }
+    }
+  ]
+}
