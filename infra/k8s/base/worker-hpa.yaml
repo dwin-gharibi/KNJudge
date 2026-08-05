@@ -1,0 +1,35 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: knjudge-worker
+  namespace: knjudge
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: knjudge-worker }
+  minReplicas: 1
+  maxReplicas: 20
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+    # The metric that actually matters: how much work is waiting. CPU alone
+    # scales up only *after* the queue is already long, because a worker
+    # polling an empty queue is idle.
+    #
+    # Requires a metrics adapter exporting knjudge_judge_queue_depth. Without
+    # one this block is ignored and CPU still drives the decision.
+    - type: External
+      external:
+        metric:
+          name: knjudge_judge_queue_depth
+        target: { type: AverageValue, averageValue: "3" }
+  behavior:
+    scaleUp:
+      # A backlog should clear quickly; a queue of graded submissions is
+      # students waiting.
+      stabilizationWindowSeconds: 30
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 30 }
+    scaleDown:
+      # Slowly, because a worker killed mid-job costs a re-run.
+      stabilizationWindowSeconds: 300
+      policies:
+        - { type: Pods, value: 1, periodSeconds: 60 }

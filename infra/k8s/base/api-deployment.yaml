@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: knjudge-api
+  namespace: knjudge
+  labels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: api }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: api }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: api }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      # Spread across nodes so losing one does not take the whole API with it.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: api }
+      containers:
+        - name: api
+          image: ghcr.io/knjudge/api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 4000 }
+          envFrom:
+            - configMapRef: { name: knjudge-config }
+            - secretRef: { name: knjudge-secrets }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits:   { cpu: "1",  memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          # Liveness and readiness hit *different* endpoints on purpose.
+          # /api/health/live is database-independent — "is the process serving
+          # HTTP" — so a Mongo blip cannot trip liveness and restart every
+          # replica at once. /api/health checks the database and 503s when it is
+          # gone, so readiness pulls the pod out of the service instead. A pod
+          # that lost Mongo is removed from rotation, not killed — killing would
+          # not fix it and the crash-loop backoff would only slow recovery.
+          startupProbe:
+            httpGet: { path: /api/health/live, port: http }
+            failureThreshold: 30
+            periodSeconds: 2
+          livenessProbe:
+            httpGet: { path: /api/health/live, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 5
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              # Give the ingress time to stop routing before the process exits,
+              # or in-flight requests are cut off on every deploy.
+              exec: { command: ["sleep", "5"] }
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 128Mi }

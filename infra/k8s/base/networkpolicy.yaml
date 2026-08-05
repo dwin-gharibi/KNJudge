@@ -1,0 +1,80 @@
+# ---------------------------------------------------------------------------
+# The control that makes the worker safe.
+#
+# Everything else — the unprivileged user, the read-only filesystem, the
+# dropped capabilities — limits what a submission can do to its own container.
+# This is what stops it reaching anything else: no egress except DNS and the
+# API, and no ingress at all.
+#
+# Requires a CNI that enforces NetworkPolicy (Calico, Cilium, and most managed
+# clusters). On a CNI that ignores them this file is decoration, and the worker
+# should not be run there.
+# ---------------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: knjudge-worker-egress
+  namespace: knjudge
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: worker }
+  policyTypes: [Ingress, Egress]
+
+  # Nothing may connect *to* a worker. It initiates every conversation it has.
+  ingress: []
+
+  egress:
+    # DNS, or the API's own name does not resolve.
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+
+    # The API, and only the API. Note what is absent: the database, the
+    # internet, and every other pod in the cluster.
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: api }
+      ports:
+        - { protocol: TCP, port: 4000 }
+---
+# The broker accepts connections from the API alone.
+#
+# Note which pod is absent: the worker. Workers reach the API over HTTP and
+# never touch Redis directly, so a compromised judge container cannot read the
+# stream, forge a delivery, or acknowledge somebody else's job.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: knjudge-redis-ingress
+  namespace: knjudge
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: broker }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: api }
+      ports:
+        - { protocol: TCP, port: 6379 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: knjudge-api-ingress
+  namespace: knjudge
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: api }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: worker }
+      ports:
+        - { protocol: TCP, port: 4000 }

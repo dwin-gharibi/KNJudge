@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: knjudge-config
+  namespace: knjudge
+data:
+  NODE_ENV: production
+  PORT: "4000"
+  HOST: 0.0.0.0
+  # The API sits behind an ingress, so it must read the forwarded address or
+  # every request appears to come from the ingress controller and the rate
+  # limiter becomes one shared bucket for the whole cluster.
+  TRUST_PROXY: "1"
+  LOG_LEVEL: info
+  LOG_PRETTY: "false"
+  AUTH_COOKIE_SECURE: "true"
+  DB_AUTO_INDEX: "false"
+  MAX_UPLOAD_BYTES: "8388608"
+  GRADER_TIME_BUDGET_MS: "3000"
+  JUDGE_WORKER_CONCURRENCY: "2"
+  JUDGE_WORKER_JUDGES: jest,cypress,command
+  JUDGE_POLL_INTERVAL_MS: "3000"
+  # With a broker set, workers block for work rather than polling, so claim
+  # latency is milliseconds. MongoDB remains the record either way.
+  JUDGE_BROKER_URL: redis://knjudge-redis.knjudge.svc.cluster.local:6379/0
+  JUDGE_BROKER_BLOCK_MS: "5000"

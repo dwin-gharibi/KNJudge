@@ -1,0 +1,76 @@
+# ---------------------------------------------------------------------------
+# The job reaper.
+#
+# A worker that is OOM-killed mid-job leaves it claimed forever, and the
+# student sees "grading…" until someone notices. This calls the API's own reap
+# endpoint, which requeues anything whose heartbeat has stopped and permanently
+# fails whatever has already burned its attempts.
+#
+# It is a CronJob rather than a timer inside the API because with two API
+# replicas an in-process timer runs twice, and the reaper is the one piece of
+# housekeeping where running twice concurrently is worth avoiding.
+# ---------------------------------------------------------------------------
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: knjudge-reaper
+  namespace: knjudge
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          # Labelled as a worker so the NetworkPolicy — which admits API ingress
+          # from the ingress controller and from `component: worker` pods —
+          # actually lets the reaper reach the service. Without this label the
+          # connection is dropped on any enforcing CNI and no job is ever
+          # requeued.
+          labels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: worker }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: reaper
+              image: ghcr.io/knjudge/api:latest
+              command:
+                - node
+                - -e
+                - |
+                  const url = `${process.env.JUDGE_API_URL}/api/judge/workers/reap`;
+                  fetch(url, {
+                    method: 'POST',
+                    headers: {
+                      authorization: `Bearer ${process.env.JUDGE_WORKER_TOKEN}`,
+                      'x-worker-id': 'reaper',
+                    },
+                  })
+                    .then((response) => response.text().then((body) => {
+                      console.log(response.status, body);
+                      process.exit(response.ok ? 0 : 1);
+                    }))
+                    .catch((error) => { console.error(error.message); process.exit(1); });
+              env:
+                - name: JUDGE_API_URL
+                  value: http://knjudge-api.knjudge.svc.cluster.local
+                # The reaper authenticates as the fleet, so it reads the same
+                # worker token the workers do — a secret that already exists,
+                # unlike the REAPER_TOKEN this used to demand.
+                - name: JUDGE_WORKER_TOKEN
+                  valueFrom:
+                    secretKeyRef: { name: knjudge-worker-secrets, key: JUDGE_WORKER_TOKEN }
+              resources:
+                requests: { cpu: 10m, memory: 64Mi }
+                limits:   { cpu: 200m, memory: 128Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }

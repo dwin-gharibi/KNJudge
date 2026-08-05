@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: knjudge
+  labels:
+    app.kubernetes.io/name: knjudge
+    # Enforced, not audited. `restricted` denies privilege escalation, requires
+    # a non-root user and drops all capabilities — the same properties the
+    # worker relies on, applied by the cluster rather than trusted from the
+    # manifest.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

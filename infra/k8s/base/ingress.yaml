@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: knjudge
+  namespace: knjudge
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-production
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    # Must exceed MAX_UPLOAD_BYTES, or the ingress rejects a project archive
+    # before the API's own limit — with a 413 that names nothing useful.
+    nginx.ingress.kubernetes.io/proxy-body-size: "16m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [knjudge.example.ir]
+      secretName: knjudge-tls
+  rules:
+    - host: knjudge.example.ir
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: knjudge-api
+                port: { name: http }

@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: knjudge-worker
+  namespace: knjudge
+  labels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: worker }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: worker }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: worker }
+    spec:
+      # ---------------------------------------------------------------------
+      # This pod runs student code. Everything below assumes it is hostile.
+      # ---------------------------------------------------------------------
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      # No service account token. A worker has no business talking to the
+      # Kubernetes API, and a mounted token is the first thing a container
+      # escape looks for.
+      automountServiceAccountToken: false
+      containers:
+        - name: worker
+          image: ghcr.io/knjudge/worker:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: JUDGE_API_URL
+              value: http://knjudge-api.knjudge.svc.cluster.local
+            - name: JUDGE_WORKER_ID
+              # The pod name, so `judge status` in the UI names something an
+              # operator can actually `kubectl logs`.
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+          envFrom:
+            - configMapRef: { name: knjudge-config }
+            - secretRef: { name: knjudge-worker-secrets }
+          resources:
+            # A Cypress run is genuinely heavy; the limit is what stops one
+            # submission starving the node rather than a guess at typical use.
+            requests: { cpu: 500m, memory: 1Gi }
+            limits:   { cpu: "2",  memory: 3Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: workspace, mountPath: /workspace }
+            - { name: tmp, mountPath: /tmp }
+            - { name: home, mountPath: /home/judge }
+          # No HTTP probes: a worker serves nothing. Liveness is the process
+          # being alive, and a hung one is caught by the API's job reaper,
+          # which requeues the work — a restart here would not.
+      terminationGracePeriodSeconds: 120
+      volumes:
+        # Memory-backed and capped. Nothing a job writes survives it, and a
+        # runaway write hits the limit rather than the node's disk.
+        - name: workspace
+          emptyDir: { medium: Memory, sizeLimit: 1Gi }
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 256Mi }
+        - name: home
+          emptyDir: { medium: Memory, sizeLimit: 128Mi }

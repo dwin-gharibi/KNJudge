@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: knjudge
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - redis.yaml
+  - api-deployment.yaml
+  - api-service.yaml
+  - worker-deployment.yaml
+  - worker-hpa.yaml
+  - networkpolicy.yaml
+  - ingress.yaml
+  - pdb.yaml
+  - reaper-cronjob.yaml
+
+# The example secrets are deliberately not listed. Applying this must not be
+# able to create a working instance with published credentials.
+
+commonLabels:
+  app.kubernetes.io/name: knjudge
+  app.kubernetes.io/part-of: knjudge
+
+images:
+  - name: ghcr.io/knjudge/api
+    newTag: latest
+  - name: ghcr.io/knjudge/worker
+    newTag: latest

@@ -1,0 +1,11 @@
+# A node drain must not take the whole API down. With two replicas this keeps
+# one serving throughout.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: knjudge-api
+  namespace: knjudge
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: knjudge, app.kubernetes.io/component: api }
