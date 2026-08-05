@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="KNJudge">
+  <title>KNJudge</title>
+  <desc>A verdict tick struck between two code brackets, on an indigo tile.</desc>
+
+  <!--
+    The documentation copy of the product mark.
+
+    Same 64-unit grid, same geometry, same gradient stops as
+    client/assets/img/favicon.svg — the app and its documentation must wear the
+    same face. If the mark ever changes, change it there first and re-copy the
+    geometry here; the two files are duplicated only because the client must
+    never depend on a docs path.
+  -->
+
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6d7bff"/>
+      <stop offset="55%" stop-color="#5b6cff"/>
+      <stop offset="100%" stop-color="#8b4dff"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="60%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="64" height="64" rx="13" fill="url(#tile)"/>
+  <rect width="64" height="64" rx="13" fill="url(#sheen)"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="12.25"
+        fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
+
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#ffffff" stroke-opacity="0.62" stroke-width="4.5">
+      <path d="M18.5 18.5 L9.5 32 L18.5 45.5"/>
+      <path d="M45.5 18.5 L54.5 32 L45.5 45.5"/>
+    </g>
+    <path d="M25.5 33.5 L30 39.5 L38.5 25.5" stroke="#ffffff" stroke-width="6"/>
+  </g>
+</svg>
