@@ -1,0 +1,105 @@
+name: knjudge
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mongo:
+    image: mongo:7
+    command: ["--replSet", "rs0", "--bind_ip_all", "--quiet"]
+    volumes:
+      - mongo-data:/data/db
+    logging: *logging
+    ports:
+      - 27017:27017
+    healthcheck:
+      test: >
+        mongosh --quiet --eval "
+          try { rs.status().ok }
+          catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}).ok }
+        "
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks: [backend]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "no", "--save", "", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+    networks: [backend]
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.api
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      MONGODB_URI: mongodb://mongo:27017/knjudge?replicaSet=rs0
+      JUDGE_BROKER_URL: redis://redis:6379/0
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-access-secret-that-is-long-enough-32}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-refresh-secret-that-is-long-enough-32}
+      JUDGE_WORKER_TOKEN: ${JUDGE_WORKER_TOKEN:-dev-worker-token-change-me-in-production}
+      AUTH_COOKIE_SECURE: "false"
+      TRUST_PROXY: "0"
+      LOG_LEVEL: info
+    ports:
+      - "${API_PORT:-4000}:4000"
+    logging: *logging
+    restart: unless-stopped
+    networks: [backend, frontend, judges]
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.worker
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      JUDGE_API_URL: http://api:4000
+      JUDGE_WORKER_TOKEN: ${JUDGE_WORKER_TOKEN:-dev-worker-token-change-me-in-production}
+      JUDGE_WORKER_JUDGES: jest,cypress,command,react,express
+      JUDGE_WORKER_CONCURRENCY: "2"
+      LOG_LEVEL: info
+    networks: [judges]
+    logging: *logging
+    restart: unless-stopped
+
+    read_only: true
+    tmpfs:
+      - /workspace:size=512m,mode=1777
+      - /tmp:size=128m
+      - /home/judge:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    pids_limit: 512
+    mem_limit: 2g
+    cpus: 2.0
+
+networks:
+  frontend:
+  backend:
+    internal: true
+  judges:
+    internal: true
+
+volumes:
+  mongo-data:
